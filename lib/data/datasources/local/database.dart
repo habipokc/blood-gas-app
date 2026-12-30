@@ -49,7 +49,7 @@ class BloodGasRecords extends Table {
   // Metabolite Values
   RealColumn get cGlu => real().nullable()(); // mmol/L
   RealColumn get cLac => real().nullable()(); // mmol/L
-  RealColumn get ctBil => real().nullable()(); // mmol/L
+  RealColumn get ctBil => real().nullable()(); // µmol/L
   RealColumn get mOsmc => real().nullable()(); // mmol/kg
   
   // Temperature Corrected

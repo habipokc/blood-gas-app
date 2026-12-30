@@ -253,7 +253,7 @@ class BloodGasRecordTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _valueChip('pH', record.pH),
+                    _valueChip('pH', record.pH, decimals: 2),
                     const SizedBox(height: 4),
                     Row(
                       children: [
@@ -278,7 +278,7 @@ class BloodGasRecordTile extends StatelessWidget {
     );
   }
 
-  Widget _valueChip(String label, double? value) {
+  Widget _valueChip(String label, double? value, {int decimals = 1}) {
     return RichText(
       text: TextSpan(
         children: [
@@ -290,7 +290,7 @@ class BloodGasRecordTile extends StatelessWidget {
             ),
           ),
           TextSpan(
-            text: value != null ? value.toStringAsFixed(1) : '—',
+            text: value != null ? value.toStringAsFixed(decimals) : '—',
             style: const TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w600,
