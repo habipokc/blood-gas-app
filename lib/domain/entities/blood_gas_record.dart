@@ -29,7 +29,7 @@ class BloodGasRecord with _$BloodGasRecord {
     // Metabolite Values
     double? cGlu, // mmol/L
     double? cLac, // mmol/L
-    double? ctBil, // mmol/L
+    double? ctBil, // µmol/L
     double? mOsmc, // mmol/kg
     // Temperature Corrected
     double? phT,

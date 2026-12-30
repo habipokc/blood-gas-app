@@ -1,8 +1,15 @@
 import 'dart:io';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:blood_gas_app/core/utils/image_processor.dart';
 import 'package:blood_gas_app/core/utils/text_parser.dart';
+
+/// Debug builds only: OCR text holds patient measurements and must not reach the
+/// device log in a release build.
+void _log(String message) {
+  if (kDebugMode) debugPrint(message);
+}
 
 class OcrService {
   final ImageProcessor _imageProcessor;
@@ -11,11 +18,11 @@ class OcrService {
   OcrService(this._imageProcessor, this._textParser);
 
   Future<Map<String, double>> processImage(String imagePath) async {
-    print('[OCR] Starting processImage: $imagePath');
+    _log('[OCR] Starting processImage: $imagePath');
     
     // 1. Preprocess
     final processedPath = await _imageProcessor.processImage(imagePath);
-    print('[OCR] Image preprocessed: $processedPath');
+    _log('[OCR] Image preprocessed: $processedPath');
 
     final processedFile = File(processedPath);
 
@@ -24,29 +31,29 @@ class OcrService {
     final textRecognizer = TextRecognizer(script: TextRecognitionScript.latin);
 
     try {
-      print('[OCR] Running ML Kit text recognition...');
+      _log('[OCR] Running ML Kit text recognition...');
       final RecognizedText recognizedText =
           await textRecognizer.processImage(inputImage);
 
       // 3. Reconstruct rows using spatial positions
       final reconstructedText = _reconstructRows(recognizedText);
       
-      print('[OCR] ========== RECONSTRUCTED TEXT ==========');
+      _log('[OCR] ========== RECONSTRUCTED TEXT ==========');
       for (final line in reconstructedText.split('\n')) {
-        print('[OCR] $line');
+        _log('[OCR] $line');
       }
-      print('[OCR] ========================================');
+      _log('[OCR] ========================================');
 
       // 4. Parse the reconstructed text
       final results = _textParser.parse(reconstructedText);
 
-      print('[OCR] Parsed ${results.length} values:');
-      results.forEach((k, v) => print('[OCR]   $k = $v'));
+      _log('[OCR] Parsed ${results.length} values:');
+      results.forEach((k, v) => _log('[OCR]   $k = $v'));
 
       return results;
     } catch (e, st) {
-      print('[OCR] ERROR: $e');
-      print('[OCR] Stack: $st');
+      _log('[OCR] ERROR: $e');
+      _log('[OCR] Stack: $st');
       rethrow;
     } finally {
       await textRecognizer.close();

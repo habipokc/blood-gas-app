@@ -6,6 +6,9 @@
 /// - Negative values are supported (e.g., BE = -2.5).
 /// - OCR typo normalization is applied before parsing (O→0, l/I→1 in numeric context).
 /// - Physiological range validation flags impossible values.
+/// - Values are converted to the unit the app displays. A value whose unit or
+///   digits are uncertain is left out, so the form shows an empty field instead
+///   of a plausible but wrong number.
 class TextParser {
   /// Known section headers and their field order in a standard ABG report.
   /// When labels are too garbled for exact matching, we fall back to
@@ -27,6 +30,9 @@ class TextParser {
     final normalizedText = _normalizeOcrText(rawText);
     final lines = normalizedText.split('\n');
     final Map<String, double> results = {};
+    // Labels that were read but whose value was not trusted; the fallback must
+    // not fill these in by guessing.
+    final rejected = <String>{};
 
     // ===================== PASS 1: Label-based exact matching =====================
     String? pendingKey;
@@ -40,9 +46,13 @@ class TextParser {
       final lineResults = _parseLineForPairs(trimmed);
       if (lineResults.isNotEmpty) {
         for (final entry in lineResults.entries) {
-          final validated = _validateValue(entry.key, entry.value);
+          final value = entry.value;
+          final validated =
+              value == null ? null : _validateValue(entry.key, value);
           if (validated != null) {
             results[entry.key] = validated;
+          } else {
+            rejected.add(entry.key);
           }
         }
         pendingKey = null;
@@ -53,9 +63,19 @@ class TextParser {
       if (pendingKey != null) {
         final val = _extractNumericValue(trimmed);
         if (val != null) {
-          final validated = _validateValue(pendingKey, val);
+          final tokens = trimmed.toLowerCase().split(RegExp(r'\s+'));
+          final numberAt = tokens.indexWhere(_plainNumber.hasMatch);
+          final unit = tokens.map(_canonicalUnit).nonNulls.firstOrNull;
+          final split = numberAt >= 0 && _isSplitDecimal(tokens, numberAt);
+          final standard = split || _isPhWithoutDecimals(pendingKey, trimmed)
+              ? null
+              : _toDisplayUnit(pendingKey, val, unit);
+          final validated =
+              standard == null ? null : _validateValue(pendingKey, standard);
           if (validated != null) {
             results[pendingKey] = validated;
+          } else {
+            rejected.add(pendingKey);
           }
           pendingKey = null;
           continue;
@@ -81,6 +101,7 @@ class TextParser {
       final sectionResults = _parseBySections(lines);
       // Merge: only add values not already found
       for (final entry in sectionResults.entries) {
+        if (rejected.contains(entry.key)) continue;
         results.putIfAbsent(entry.key, () => entry.value);
       }
     }
@@ -90,45 +111,80 @@ class TextParser {
 
   /// Section-based sequential parser: detects section headers and assigns
   /// values to fields in their known order within each section.
+  ///
+  /// Order is only meaningful when every row was read. If a section has more or
+  /// fewer rows than expected, or a readable label sits in the wrong place, the
+  /// whole section is skipped: one missing row would shift every later value
+  /// into the wrong field.
   Map<String, double> _parseBySections(List<String> lines) {
     final results = <String, double>{};
     String? currentSectionKey;
-    int fieldIndex = 0;
+    var rows = <List<String>>[];
+
+    void closeSection() {
+      final fields = _sectionFieldOrder[currentSectionKey];
+      if (fields != null && rows.length == fields.length) {
+        final inOrder = <String, double>{};
+        for (int i = 0; i < fields.length; i++) {
+          final label = _firstLabel(rows[i]);
+          if (label != null && label != fields[i]) {
+            rows = [];
+            return;
+          }
+          final value = _readRowValue(fields[i], rows[i]);
+          final validated =
+              value == null ? null : _validateValue(fields[i], value);
+          if (validated != null) inOrder[fields[i]] = validated;
+        }
+        results.addAll(inOrder);
+      }
+      rows = [];
+    }
 
     for (final rawLine in lines) {
       final line = rawLine.trim().toLowerCase();
       if (line.isEmpty) continue;
 
-      // Check if this line is a section header
       final sectionMatch = _detectSection(line);
       if (sectionMatch != null) {
+        closeSection();
         currentSectionKey = sectionMatch;
-        fieldIndex = 0;
         continue;
       }
+      if (currentSectionKey == null || _isSectionHeaderNoise(line)) continue;
 
-      // Skip lines that are clearly not data rows
-      if (_isSectionHeaderNoise(line)) continue;
-
-      if (currentSectionKey == null) continue;
-      
-      final sectionFields = _sectionFieldOrder[currentSectionKey];
-      if (sectionFields == null || fieldIndex >= sectionFields.length) continue;
-
-      // Extract any numeric value from this line (first number found)
-      // For lines like "Hb 13.1 g/dL", "1 3lu 106 mg/dL"
-      final value = _extractFirstValidNumber(rawLine.trim());
-      if (value != null) {
-        final fieldKey = sectionFields[fieldIndex];
-        final validated = _validateValue(fieldKey, value);
-        if (validated != null) {
-          results[fieldKey] = validated;
-        }
-        fieldIndex++;
-      }
+      final tokens = line.split(RegExp(r'\s+'));
+      if (tokens.any(_plainNumber.hasMatch)) rows.add(tokens);
     }
+    closeSection();
 
     return results;
+  }
+
+  /// Canonical key of the first readable label in a row, if any.
+  String? _firstLabel(List<String> tokens) {
+    for (int i = 0; i < tokens.length; i++) {
+      final match = _matchLabelAtPosition(tokens, i);
+      if (match != null) return match.$1;
+    }
+    return null;
+  }
+
+  /// Reads the value of a row whose label is garbled, e.g. "1 3lu 106 mg/dl".
+  /// Numbers followed by a non-unit word belong to the label ("1 3lu").
+  double? _readRowValue(String key, List<String> tokens) {
+    for (int i = 0; i < tokens.length; i++) {
+      if (!_plainNumber.hasMatch(tokens[i])) continue;
+      if (_isSplitDecimal(tokens, i)) return null;
+      final next = i + 1 < tokens.length ? tokens[i + 1] : '';
+      final unit = _canonicalUnit(next);
+      if (unit == null && RegExp(r'[a-z]').hasMatch(next) && !_isUnitToken(next)) {
+        continue;
+      }
+      if (_isPhWithoutDecimals(key, tokens[i])) return null;
+      return _toDisplayUnit(key, double.parse(tokens[i]), unit);
+    }
+    return null;
   }
 
   /// Detects if a line is a section header and returns the section key
@@ -156,20 +212,6 @@ class TextParser {
     if (RegExp(r'^[rn]*m?[mc]?[oil/]+[lkg.%]*$', caseSensitive: false).hasMatch(lowerLine.trim())) return true;
     if (lowerLine.trim() == '%' || lowerLine.trim() == 'vol%') return true;
     return false;
-  }
-
-  /// Extracts the first plausible numeric value from a line,
-  /// ignoring reference ranges (pairs of numbers separated by -)
-  double? _extractFirstValidNumber(String line) {
-    // Remove known label-like text and unit-like text
-    // Split into tokens and find the first standalone number
-    final tokens = line.split(RegExp(r'\s+'));
-    
-    for (final token in tokens) {
-      final val = _tryParseNumber(token);
-      if (val != null) return val;
-    }
-    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -362,7 +404,7 @@ class TextParser {
     'cK': (1.0, 15.0),
     'cCa': (0.1, 5.0),
     'cCl': (50.0, 200.0),
-    'cGlu': (0.0, 100.0),
+    'cGlu': (0.0, 60.0),
     'cLac': (0.0, 30.0),
     'ctBil': (0.0, 500.0),
     'mOsmc': (100.0, 500.0),
@@ -376,6 +418,77 @@ class TextParser {
     'cHCO3Pst': (0.0, 60.0),
     'cHCO3P': (0.0, 60.0),
   };
+
+  // ---------------------------------------------------------------------------
+  // Units
+  // ---------------------------------------------------------------------------
+
+  static const _mmHgPerKPa = 7.50062;
+
+  /// Unit shown in the app → factor from each unit a device may print, for the
+  /// fields where devices differ.
+  static const _unitFactors = <String, Map<String, double>>{
+    'pCO2': {'mmhg': 1, 'kpa': _mmHgPerKPa},
+    'pO2': {'mmhg': 1, 'kpa': _mmHgPerKPa},
+    'pCO2T': {'kpa': 1, 'mmhg': 1 / _mmHgPerKPa},
+    'pO2T': {'kpa': 1, 'mmhg': 1 / _mmHgPerKPa},
+    'p50c': {'kpa': 1, 'mmhg': 1 / _mmHgPerKPa},
+    'cGlu': {'mmol/l': 1, 'mg/dl': 1 / 18.016},
+    'cLac': {'mmol/l': 1, 'mg/dl': 1 / 9.008},
+    'cCa': {'mmol/l': 1, 'mg/dl': 1 / 4.008},
+    'ctBil': {'umol/l': 1, 'mg/dl': 17.104},
+    'ctHb': {'g/dl': 1, 'g/l': 0.1},
+  };
+
+  /// Fields where both units give plausible numbers, so a value without a
+  /// readable unit cannot be trusted (lactate 15.3 mg/dL is 1.7 mmol/L).
+  static const _unitRequired = {
+    'cGlu', 'cLac', 'ctBil', 'pCO2T', 'pO2T', 'p50c',
+  };
+
+  /// Converts [value] to the unit the app displays for [key]. Returns null when
+  /// the unit is missing but needed, or does not fit the field.
+  double? _toDisplayUnit(String key, double value, String? unit) {
+    final factors = _unitFactors[key];
+    if (factors == null) return value;
+    if (unit == null) return _unitRequired.contains(key) ? null : value;
+    final factor = factors[unit];
+    if (factor == null) return null;
+    if (factor == 1) return value;
+    return double.parse((value * factor).toStringAsFixed(2));
+  }
+
+  /// Recognizes a unit token, tolerating common OCR slips (l/1/I, µ/u, rn/m).
+  String? _canonicalUnit(String token) {
+    final t = token
+        .toLowerCase()
+        .replaceAll('rn', 'm')
+        .replaceAll(RegExp(r'[µμ]'), 'u')
+        .replaceAll(RegExp(r'[^a-z0-9/]'), '');
+    if (RegExp(r'^mmo[l1i]/?[l1i]$').hasMatch(t)) return 'mmol/l';
+    if (RegExp(r'^umo[l1i]/?[l1i]$').hasMatch(t)) return 'umol/l';
+    if (RegExp(r'^mg/?d[l1i]$').hasMatch(t)) return 'mg/dl';
+    if (RegExp(r'^g/?d[l1i]$').hasMatch(t)) return 'g/dl';
+    if (RegExp(r'^g/[l1i]$').hasMatch(t)) return 'g/l';
+    if (t == 'mmhg') return 'mmhg';
+    if (t == 'kpa') return 'kpa';
+    return null;
+  }
+
+  static final _plainNumber = RegExp(r'^-?\d+(\.\d+)?%?$');
+
+  /// "7 23" is most likely 7.23 with a lost decimal point: not a trusted value.
+  bool _isSplitDecimal(List<String> tokens, int i) {
+    if (i + 1 >= tokens.length) return false;
+    if (!RegExp(r'^-?\d+$').hasMatch(tokens[i])) return false;
+    if (!RegExp(r'^\d{1,2}$').hasMatch(tokens[i + 1])) return false;
+    // "140 98 - 106" is a value followed by a reference range
+    return i + 2 >= tokens.length || !tokens[i + 2].startsWith('-');
+  }
+
+  /// Devices always print pH with decimals; a bare "7" is a clipped reading.
+  bool _isPhWithoutDecimals(String key, String text) =>
+      (key == 'pH' || key == 'phT') && !text.contains('.');
 
   /// Returns value if within physiological bounds, null otherwise.
   double? _validateValue(String key, double value) {
@@ -391,8 +504,9 @@ class TextParser {
   // ---------------------------------------------------------------------------
 
   /// Attempts to find one or more label+value pairs on a single line.
-  Map<String, double> _parseLineForPairs(String line) {
-    final results = <String, double>{};
+  /// A null value means the label was found but its value cannot be trusted.
+  Map<String, double?> _parseLineForPairs(String line) {
+    final results = <String, double?>{};
     final lower = line.toLowerCase();
 
     // Remove common separators for cleaner matching
@@ -412,13 +526,24 @@ class TextParser {
 
         // Look ahead for a numeric value (up to 3 positions after the label)
         bool found = false;
+        String? unit;
         for (int offset = tokensConsumed;
             offset <= tokensConsumed + 2 && (i + offset) < tokens.length;
             offset++) {
           final valToken = tokens[i + offset];
+          final unitBefore = _canonicalUnit(valToken);
+          if (unitBefore != null) {
+            unit = unitBefore;
+            continue;
+          }
           final val = _tryParseNumber(valToken);
           if (val != null) {
-            results[canonicalKey] = val;
+            final next = i + offset + 1;
+            if (next < tokens.length) unit ??= _canonicalUnit(tokens[next]);
+            results[canonicalKey] = _isSplitDecimal(tokens, i + offset) ||
+                    _isPhWithoutDecimals(canonicalKey, valToken)
+                ? null
+                : _toDisplayUnit(canonicalKey, val, unit);
             i += offset + 1;
             found = true;
             break;

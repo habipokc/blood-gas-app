@@ -25,7 +25,7 @@ Glu mg/dL 90
     final result = parser.parse(input);
     expect(result['cK'], 4.0);
     expect(result['cNa'], 135.0);
-    expect(result['cGlu'], 90.0);
+    expect(result['cGlu'], 5.0); // mg/dL → mmol/L
   });
 
   test('Parses Case Insensitive', () {

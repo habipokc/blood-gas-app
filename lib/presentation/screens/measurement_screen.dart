@@ -57,7 +57,7 @@ class _MeasurementContentState extends ConsumerState<_MeasurementContent> {
     // Metabolites
     _FieldDef('cGlu', 'cGlu', 'mmol/L'),
     _FieldDef('cLac', 'cLac', 'mmol/L'),
-    _FieldDef('ctBil', 'ctBil', 'mmol/L'),
+    _FieldDef('ctBil', 'ctBil', 'µmol/L'),
     _FieldDef('mOsmc', 'mOsmc', 'mmol/kg'),
     // Temperature Corrected
     _FieldDef('pH(T)', 'phT', ''),

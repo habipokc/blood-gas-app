@@ -24,7 +24,7 @@ class BloodGasApp extends ConsumerWidget {
         useMaterial3: true,
         colorSchemeSeed: const Color(0xFF00897B), // Teal 600
         scaffoldBackgroundColor: const Color(0xFF121218),
-        cardTheme: CardTheme(
+        cardTheme: CardThemeData(
           color: const Color(0xFF1E1E2C),
           elevation: 2,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -47,7 +47,7 @@ class BloodGasApp extends ConsumerWidget {
           foregroundColor: Colors.white,
           elevation: 6,
         ),
-        tabBarTheme: const TabBarTheme(
+        tabBarTheme: const TabBarThemeData(
           indicatorColor: Color(0xFF4DB6AC),
           labelColor: Color(0xFF4DB6AC),
           unselectedLabelColor: Colors.white54,
@@ -99,7 +99,7 @@ class BloodGasApp extends ConsumerWidget {
             textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
         ),
-        dialogTheme: DialogTheme(
+        dialogTheme: DialogThemeData(
           backgroundColor: const Color(0xFF1E1E2C),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           titleTextStyle: const TextStyle(

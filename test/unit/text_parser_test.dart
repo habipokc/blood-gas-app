@@ -114,7 +114,7 @@ Glu mg/dL 90
       final result = parser.parse(input);
       expect(result['cK'], 4.0);
       expect(result['cNa'], 135.0);
-      expect(result['cGlu'], 90.0);
+      expect(result['cGlu'], 5.0); // mg/dL → mmol/L
     });
   });
 
@@ -219,6 +219,75 @@ G 3ase(B)c -59
       expect(result['cCa'], 1.09);
       
       print('Section fallback test results: $result');
+    });
+  });
+
+  group('TextParser - Units are converted to the displayed unit', () {
+    const cases = {
+      'Glu 106 mg/dL': ('cGlu', 5.88),
+      'Glu 5.9 mmol/L': ('cGlu', 5.9),
+      'cLac 15.3 mg/dL': ('cLac', 1.7),
+      'cLac 1.7 mmo1/L': ('cLac', 1.7),
+      'pCO2 5.3 kPa': ('pCO2', 39.75),
+      'pCO2(T) 42 mmHg': ('pCO2T', 5.6),
+      'pO2(T) 130 mmHg': ('pO2T', 17.33),
+      'p50 26.6 mmHg': ('p50c', 3.55),
+      'ctBil 0.8 mg/dL': ('ctBil', 13.68),
+      'ctBil 14 µmol/L': ('ctBil', 14.0),
+      'ctHb 131 g/L': ('ctHb', 13.1),
+    };
+    cases.forEach((input, expected) {
+      test(input, () => expect(parser.parse(input), {expected.$1: expected.$2}));
+    });
+
+    test('unit on the value line is used when the label is on its own line', () {
+      expect(parser.parse('Glu\n106 mg/dL'), {'cGlu': 5.88});
+    });
+  });
+
+  group('TextParser - Uncertain values stay empty', () {
+    const inputs = [
+      'Glu 106', // no unit: mg/dL or mmol/L?
+      'cLac 15.3',
+      'pO2(T) 38',
+      'Glu\n106',
+      'ctBil 14 mmol/L', // misread µmol/L
+      'pH 7 23', // lost decimal point, not 7.0
+      'pH\n7 23',
+      'pH 7',
+      'K 2 7',
+    ];
+    for (final input in inputs) {
+      test(input.replaceAll('\n', ' / '), () => expect(parser.parse(input), isEmpty));
+    }
+
+    test('a rejected value is not given to the label waiting above it', () {
+      expect(parser.parse('cNa\nGlu 106'), isEmpty);
+    });
+  });
+
+  group('TextParser - Section fallback does not shift values', () {
+    test('digits inside a garbled label are not the value', () {
+      const input = '''
+Acid Base Status
+G 3ase(X)c -5.9 mmol/L
+xx -4.7 mmol/L
+yy 19.4 mmol/L
+zz 21.7 mmol/L
+''';
+      expect(parser.parse(input), {
+        'cBaseB': -5.9, 'cBaseEcf': -4.7, 'cHCO3Pst': 19.4, 'cHCO3P': 21.7,
+      });
+    });
+
+    test('a section with a missing row is left empty', () {
+      const input = '''
+Metabolite Values
+xx 1.5 mmol/L
+yy 12 umol/L
+zz 290 mmol/kg
+''';
+      expect(parser.parse(input), isEmpty);
     });
   });
 }

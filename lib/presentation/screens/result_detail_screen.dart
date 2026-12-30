@@ -88,7 +88,7 @@ class ResultDetailScreen extends ConsumerWidget {
               _sectionHeader('Metabolit Değerleri'),
               _buildRow('cGlu', record.cGlu, previous?.cGlu, unit: 'mmol/L'),
               _buildRow('cLac', record.cLac, previous?.cLac, unit: 'mmol/L'),
-              _buildRow('ctBil', record.ctBil, previous?.ctBil, unit: 'mmol/L'),
+              _buildRow('ctBil', record.ctBil, previous?.ctBil, unit: 'µmol/L'),
               _buildRow('mOsmc', record.mOsmc, previous?.mOsmc, unit: 'mmol/kg'),
 
               const Divider(),
